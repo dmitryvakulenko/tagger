@@ -1,7 +1,6 @@
 use crate::images_list_widget::TableWidget;
 use crate::model::TaggedImages;
 use eframe::egui;
-use eframe::egui::{Id, Modal, Ui, Widget};
 use egui_file_dialog::FileDialog;
 use std::sync::Arc;
 
@@ -51,15 +50,16 @@ impl eframe::App for MyApp {
                     self.file_dialog.pick_directory();
                 }
             });
-            if let Some(ref images) = self.images {
-                let table = TableWidget::new(images);
-                ui.add(table);
-            }
 
             self.file_dialog.update(ui);
             if let Some(d) = self.file_dialog.take_picked() {
                 let images = TaggedImages::new(d.as_path()).unwrap();
-                self.images = Some(images)
+                self.images = Some(images);
+            }
+
+            if let Some(ref images) = self.images {
+                let table = TableWidget::new(images);
+                ui.add(table);
             }
         });
     }

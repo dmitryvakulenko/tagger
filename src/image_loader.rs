@@ -1,18 +1,17 @@
+use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError};
+use egui::{ColorImage, Context, SizeHint};
+use image::{DynamicImage, EncodableLayout, ImageReader};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use egui::{ColorImage, Context, SizeHint};
-use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError};
-use image::{DynamicImage, EncodableLayout, ImageReader, ImageResult};
-use image::imageops::FilterType;
 
 pub(crate) struct DirLoader {
-    loaded: Mutex<HashMap<String, Arc<ColorImage>>>
+    loaded: Mutex<HashMap<String, Arc<ColorImage>>>,
 }
 
 impl DirLoader {
     pub(crate) fn new() -> Self {
         Self {
-            loaded: Mutex::new(HashMap::new())
+            loaded: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -29,9 +28,14 @@ impl ImageLoader for DirLoader {
             .map_err(|e| LoadError::Loading(e.to_string()))?;
 
         let res_img = Arc::new(convert_image(img, size_hint));
-        self.loaded.lock().unwrap().insert(uri.to_string(), res_img.clone());
+        self.loaded
+            .lock()
+            .unwrap()
+            .insert(uri.to_string(), res_img.clone());
 
-        Ok(ImagePoll::Ready { image: res_img.clone() })
+        Ok(ImagePoll::Ready {
+            image: res_img.clone(),
+        })
     }
 
     fn forget(&self, uri: &str) {
@@ -43,20 +47,25 @@ impl ImageLoader for DirLoader {
     }
 
     fn byte_size(&self) -> usize {
-        self.loaded.lock().unwrap().values().map(|img| img.as_raw().len()).sum()
+        self.loaded
+            .lock()
+            .unwrap()
+            .values()
+            .map(|img| img.as_raw().len())
+            .sum()
     }
 }
 
 fn convert_image(in_img: DynamicImage, size_hint: SizeHint) -> ColorImage {
     let in_img = match size_hint {
         SizeHint::Scale(_) => in_img,
-        SizeHint::Width(w) => {
-            in_img.thumbnail(w, in_img.height())
-        }
-        SizeHint::Height(h) => {
-            in_img.thumbnail(in_img.width(), h)
-        }
-        SizeHint::Size { width, height, maintain_aspect_ratio } => {
+        SizeHint::Width(w) => in_img.thumbnail(w, in_img.height()),
+        SizeHint::Height(h) => in_img.thumbnail(in_img.width(), h),
+        SizeHint::Size {
+            width,
+            height,
+            maintain_aspect_ratio,
+        } => {
             if maintain_aspect_ratio {
                 in_img.thumbnail(width, height)
             } else {

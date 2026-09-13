@@ -1,5 +1,5 @@
 use eframe::egui;
-use eframe::egui::{pos2, vec2, Color32, Grid, Response, Sense, StrokeKind, Ui, Widget};
+use eframe::egui::{Response, Ui, Widget};
 use egui::RichText;
 use egui_extras::{Column, TableBuilder};
 use crate::model::TaggedImages;
@@ -21,7 +21,6 @@ impl<'a, T: TableData> TableWidget<'a, T> {
 
 impl<'a, T: TableData> Widget for TableWidget<'a, T> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let table_response: Option<Response> = None;
         let table = TableBuilder::new(ui)
             .column(Column::auto())
             .column(Column::remainder())
