@@ -1,9 +1,11 @@
+use crate::images_list_widget::TableWidget;
+use crate::model::TaggedImages;
 use eframe::egui;
 use eframe::egui::{Id, Modal, Ui, Widget};
 use egui_file_dialog::FileDialog;
-use crate::images_list_widget::{TableData, TableWidget};
-use crate::model::TaggedImages;
+use std::sync::Arc;
 
+mod image_loader;
 mod images_list_widget;
 mod model;
 
@@ -13,21 +15,21 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_maximized(true),
         ..Default::default()
     };
+
+    let dir_loader = Arc::new(image_loader::DirLoader::new());
+
     eframe::run_native(
         "My egui App",
         options,
         Box::new(|cc| {
-            egui_extras::install_image_loaders(&cc.egui_ctx);
-
+            // egui_extras::install_image_loaders(&cc.egui_ctx);
+            cc.egui_ctx.add_image_loader(dir_loader.clone());
             Ok(Box::<MyApp>::default())
         }),
     )
 }
 
 struct MyApp {
-    show_modal: bool,
-    name: String,
-    age: u32,
     file_dialog: FileDialog,
     images: Option<TaggedImages>,
 }
@@ -35,9 +37,6 @@ struct MyApp {
 impl Default for MyApp {
     fn default() -> Self {
         Self {
-            show_modal: false,
-            name: "Arthur".to_owned(),
-            age: 42,
             file_dialog: FileDialog::new(),
             images: None,
         }

@@ -10,8 +10,8 @@ type TagsList = HashMap<String, ()>;
 const CATALOG_FILE_NAME: &str = ".tags";
 
 pub struct ImageWithTag {
-    pub image: DynamicImage,
-    pub name: String,
+    // pub image: DynamicImage,
+    pub path: PathBuf,
     tags: Vec<TagIdx>,
 }
 
@@ -79,8 +79,7 @@ impl TaggedImages {
             }
 
             res.push(ImageWithTag {
-                image: ImageReader::open(path)?.decode()?,
-                name: file.file_name().into_string().unwrap(),
+                path: file.path(),
                 tags: vec![],
             })
         }
