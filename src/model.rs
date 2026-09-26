@@ -1,24 +1,39 @@
 use anyhow::Context;
-use image::{DynamicImage, ImageReader};
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-type TagIdx = usize;
-type TagsList = HashMap<String, ()>;
-
 const CATALOG_FILE_NAME: &str = ".tags";
 
+pub struct TagsList(Vec<String>);
+
+impl TagsList {
+    pub fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn get_by_idx(&self, idx: usize) -> &str {
+        &self.0[idx]
+    }
+}
+
 pub struct ImageWithTag {
-    // pub image: DynamicImage,
     pub path: PathBuf,
-    tags: Vec<TagIdx>,
+    pub tags: Vec<usize>,
+}
+
+impl ImageWithTag {
+    pub fn new<P: AsRef<Path>>(path: P, tags: Vec<usize>) -> Self {
+        Self {
+            path: path.as_ref().into(),
+            tags,
+        }
+    }
 }
 
 pub struct TaggedImages {
     catalog_file: PathBuf,
     pub files: Vec<ImageWithTag>,
-    tags: TagsList,
+    pub tags: TagsList,
 }
 
 impl TaggedImages {
@@ -37,6 +52,14 @@ impl TaggedImages {
         self.files.len()
     }
 
+    pub fn get_image(&self, idx: usize) -> Option<&ImageWithTag> {
+        self.files.get(idx)
+    }
+
+    pub fn get_image_mut(&mut self, idx: usize) -> Option<&mut ImageWithTag> {
+        self.files.get_mut(idx)
+    }
+
     // fn load(&mut self) -> anyhow::Result<()> {
     //     if !fs::exists(&self.catalog_file)? {
     //         return Ok(());
@@ -50,8 +73,8 @@ impl TaggedImages {
             for (idx, line) in l.splitn(2, ':').enumerate() {
                 if idx == 0 {
                 } else {
-                    let cur_tags: TagsList = line.split(',').map(|t| (t.to_string(), ())).collect();
-                    tags.extend(cur_tags);
+                    // let cur_tags: TagsList = line.split(',').map(|t| (t.to_string(), ())).collect();
+                    // tags.extend(cur_tags);
                 }
             }
         }
@@ -78,12 +101,13 @@ impl TaggedImages {
                 continue;
             }
 
-            res.push(ImageWithTag {
-                path: file.path(),
-                tags: vec![],
-            })
+            res.push(ImageWithTag::new(file.path(), vec![]));
         }
 
         Ok(res)
+    }
+
+    pub fn get_image_and_tags_mut(&mut self, idx: usize) -> (&mut ImageWithTag, &mut TagsList) {
+        (self.files.get_mut(idx).unwrap(), &mut self.tags)
     }
 }

@@ -57,7 +57,7 @@ impl eframe::App for MyApp {
                 self.images = Some(images);
             }
 
-            if let Some(ref images) = self.images {
+            if let Some(ref mut images) = self.images {
                 let table = TableWidget::new(images);
                 ui.add(table);
             }
