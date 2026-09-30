@@ -2,7 +2,7 @@ use eframe::egui;
 use eframe::egui::{Response, Ui, Widget};
 use egui::{RichText, Sense};
 use egui_extras::{Column, TableBuilder, TableRow};
-use log::debug;
+use log::{debug, info};
 use crate::model::{ImageWithTag, TaggedImages, TagsList};
 
 pub struct TableWidget<'a, 'b> {
@@ -14,11 +14,10 @@ impl<'a, 'b> TableWidget<'a, 'b> {
         Self { data }
     }
 
-    fn draw_row(mut row: TableRow, editable_row: &mut EditableRow) {
-        row.col(|ui| { Self::draw_image_cell(ui, editable_row.image); });
-        row.col(|ui| { Self::draw_filename_cell(ui, editable_row.name); });
-
-        row.col(|ui| { Self::draw_tags_cell(ui, editable_row); });
+    fn draw_row(row: &mut TableRow, row_data: &mut EditableRow) {
+        row.col(|ui| { Self::draw_image_cell(ui, row_data.image); });
+        row.col(|ui| { Self::draw_filename_cell(ui, row_data.name); });
+        row.col(|ui| { Self::draw_tags_cell(ui, row_data); });
     }
 
     fn draw_image_cell(ui: &mut Ui, img: &str) {
@@ -31,12 +30,13 @@ impl<'a, 'b> TableWidget<'a, 'b> {
         });
     }
 
-    fn draw_tags_cell(ui: &mut Ui, editable_row: &mut EditableRow) {
+    fn draw_tags_cell(ui: &mut Ui, row_data: &mut EditableRow) {
         ui.horizontal_centered(|ui| {
-            let resp = ui.text_edit_singleline(editable_row.edit_buffer);
-            // if resp.changed() {
-                debug!("Tags changed {}", editable_row.edit_buffer);
-            // }
+            let resp = ui.text_edit_singleline(row_data.edit_buffer);
+            if resp.lost_focus() {
+                row_data.tags_changed = true;
+            }
+            resp
         });
     }
 }
@@ -55,9 +55,14 @@ impl<'a, 'b> Widget for TableWidget<'a, 'b> {
             })
             .body(|mut body| {
                 for idx in 0..self.data.rows_number() {
-                    let mut edit_row = self.data.get_editable_row(idx);
+                    let mut row_data = self.data.get_editable_row(idx);
 
-                    body.row(128.0, |row| { Self::draw_row(row, &mut edit_row)});
+                    body.row(128.0, |mut row| {
+                        Self::draw_row(&mut row, &mut row_data);
+                    });
+                    if row_data.tags_changed {
+                        self.data.update_tags(idx);
+                    }
                 }
             });
 
@@ -73,6 +78,7 @@ pub struct ModelAdapter<'a, 'b> {
 struct EditableRow<'a> {
     image: &'a str,
     name: &'a str,
+    tags_changed: bool,
     edit_buffer: &'a mut String,
 }
 
@@ -94,7 +100,12 @@ impl<'a, 'b> ModelAdapter<'a, 'b> {
         EditableRow{
             image: img.path.to_str().unwrap(),
             name: img.path.file_name().unwrap().to_str().unwrap(),
+            tags_changed: false,
             edit_buffer: &mut self.tags_buffers[idx]
         }
+    }
+
+    fn update_tags(&mut self, idx: usize) {
+        debug!("Updating tags for image {}", idx);
     }
 }
