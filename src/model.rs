@@ -1,6 +1,7 @@
 use anyhow::Context;
 use std::fs;
 use std::path::{Path, PathBuf};
+use log::debug;
 
 const CATALOG_FILE_NAME: &str = ".tags";
 
@@ -67,9 +68,14 @@ impl TaggedImages {
         self.files.get(idx)
     }
 
-    pub fn get_image_mut(&mut self, idx: usize) -> Option<&mut ImageWithTag> {
-        self.files.get_mut(idx)
+    pub fn update_tags(&mut self, idx: usize, new_tags: &str) -> anyhow::Result<()> {
+        debug!("Updating tags for image {}", idx);
+        Ok(())
     }
+
+    // pub fn get_image_mut(&mut self, idx: usize) -> Option<&mut ImageWithTag> {
+    //     self.files.get_mut(idx)
+    // }
 
     // fn load(&mut self) -> anyhow::Result<()> {
     //     if !fs::exists(&self.catalog_file)? {

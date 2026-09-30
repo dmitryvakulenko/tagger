@@ -95,7 +95,7 @@ impl<'a, 'b> ModelAdapter<'a, 'b> {
     }
 
     fn get_editable_row(&mut self, idx: usize) -> EditableRow<'_> {
-        let (img, tags) = self.images.get_image_and_tags(idx);
+        let img = self.images.get_image(idx).unwrap();
 
         EditableRow{
             image: img.path.to_str().unwrap(),
@@ -106,6 +106,6 @@ impl<'a, 'b> ModelAdapter<'a, 'b> {
     }
 
     fn update_tags(&mut self, idx: usize) {
-        debug!("Updating tags for image {}", idx);
+        self.images.update_tags(idx, &self.tags_buffers[idx]);
     }
 }
