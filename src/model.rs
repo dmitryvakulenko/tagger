@@ -14,6 +14,17 @@ impl TagsList {
     pub fn get_by_idx(&self, idx: usize) -> &str {
         &self.0[idx]
     }
+
+    pub fn get_str_tags(&self, indexes: &[usize]) -> String {
+        let mut result: Vec<&str> = Vec::with_capacity(indexes.len());
+        for (idx, val) in self.0.iter().enumerate() {
+            if indexes.contains(&idx) {
+                result.push(val.as_str());
+            }
+        }
+
+        result.join(",")
+    }
 }
 
 pub struct ImageWithTag {
@@ -107,7 +118,7 @@ impl TaggedImages {
         Ok(res)
     }
 
-    pub fn get_image_and_tags_mut(&mut self, idx: usize) -> (&mut ImageWithTag, &mut TagsList) {
-        (self.files.get_mut(idx).unwrap(), &mut self.tags)
+    pub fn get_image_and_tags(&self, idx: usize) -> (&ImageWithTag, &TagsList) {
+        (self.files.get(idx).unwrap(), &self.tags)
     }
 }

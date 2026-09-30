@@ -5,33 +5,33 @@ use egui_extras::{Column, TableBuilder, TableRow};
 use log::debug;
 use crate::model::{ImageWithTag, TaggedImages, TagsList};
 
-pub struct TableWidget<'a> {
-    data: WidgetModel<'a>,
+pub struct TableWidget<'a, 'b> {
+    data: &'a mut ModelAdapter<'a, 'b>,
 }
 
-impl<'a> TableWidget<'a> {
-    pub fn new(data: &'a mut TaggedImages) -> Self {
-        Self { data: WidgetModel::new(data) }
+impl<'a, 'b> TableWidget<'a, 'b> {
+    pub fn new(data: &'a mut ModelAdapter<'a, 'b>) -> Self {
+        Self { data }
     }
 
-    fn draw_row(mut row: TableRow, editable_row: EditableRow) {
+    fn draw_row(mut row: TableRow, editable_row: &mut EditableRow) {
         row.col(|ui| { Self::draw_image_cell(ui, editable_row.image); });
-        row.col(|ui| { Self::draw_filename_cell(ui, editable_row.image); });
+        row.col(|ui| { Self::draw_filename_cell(ui, editable_row.name); });
 
         row.col(|ui| { Self::draw_tags_cell(ui, editable_row); });
     }
 
-    fn draw_image_cell(ui: &mut Ui, img: &ImageWithTag) {
-        ui.image(img.path.to_str().unwrap());
+    fn draw_image_cell(ui: &mut Ui, img: &str) {
+        ui.image(img);
     }
 
-    fn draw_filename_cell(ui: &mut Ui, img: &ImageWithTag) {
+    fn draw_filename_cell(ui: &mut Ui, name: &str) {
         ui.horizontal_centered(|ui| {
-            ui.label(img.path.file_name().unwrap().to_str().unwrap())
+            ui.label(name)
         });
     }
 
-    fn draw_tags_cell(ui: &mut Ui, editable_row: EditableRow) {
+    fn draw_tags_cell(ui: &mut Ui, editable_row: &mut EditableRow) {
         ui.horizontal_centered(|ui| {
             let resp = ui.text_edit_singleline(editable_row.edit_buffer);
             // if resp.changed() {
@@ -41,8 +41,8 @@ impl<'a> TableWidget<'a> {
     }
 }
 
-impl<'a> Widget for TableWidget<'a> {
-    fn ui(mut self, ui: &mut Ui) -> Response {
+impl<'a, 'b> Widget for TableWidget<'a, 'b> {
+    fn ui(self, ui: &mut Ui) -> Response {
         let table = TableBuilder::new(ui)
             .sense(Sense::click())
             .column(Column::auto())
@@ -55,9 +55,9 @@ impl<'a> Widget for TableWidget<'a> {
             })
             .body(|mut body| {
                 for idx in 0..self.data.rows_number() {
-                    let edit_row = self.data.get_image_and_tags_mut(idx);
+                    let mut edit_row = self.data.get_editable_row(idx);
 
-                    body.row(128.0, |row| { Self::draw_row(row, edit_row)});
+                    body.row(128.0, |row| { Self::draw_row(row, &mut edit_row)});
                 }
             });
 
@@ -65,26 +65,22 @@ impl<'a> Widget for TableWidget<'a> {
     }
 }
 
-struct WidgetModel<'a> {
+pub struct ModelAdapter<'a, 'b> {
     images: &'a mut TaggedImages,
-    tags_buffers: Vec<String>
+    tags_buffers: &'b mut Vec<String>
 }
 
 struct EditableRow<'a> {
-    image: &'a mut ImageWithTag,
-    tags: &'a mut TagsList,
+    image: &'a str,
+    name: &'a str,
     edit_buffer: &'a mut String,
 }
 
-impl<'a> WidgetModel<'a> {
-    fn new(images: &'a mut TaggedImages) -> Self {
-        let str_tags: Vec<String> = images.files.iter()
-            .map(|f| Self::build_tags_str(f, &images.tags))
-            .collect();
-
+impl<'a, 'b> ModelAdapter<'a, 'b> {
+    pub fn new(images: &'a mut TaggedImages, buffers: &'b mut Vec<String>) -> Self {
         Self {
             images,
-            tags_buffers: str_tags,
+            tags_buffers: buffers,
         }
     }
 
@@ -92,23 +88,13 @@ impl<'a> WidgetModel<'a> {
         self.images.len()
     }
 
-    fn get_image_and_tags_mut(&mut self, idx: usize) -> EditableRow<'_> {
-        let (img, tags) = self.images.get_image_and_tags_mut(idx);
+    fn get_editable_row(&mut self, idx: usize) -> EditableRow<'_> {
+        let (img, tags) = self.images.get_image_and_tags(idx);
 
         EditableRow{
-            image: img,
-            tags,
-            edit_buffer: self.tags_buffers.get_mut(idx).unwrap()
+            image: img.path.to_str().unwrap(),
+            name: img.path.file_name().unwrap().to_str().unwrap(),
+            edit_buffer: &mut self.tags_buffers[idx]
         }
-    }
-
-    fn build_tags_str(img: &ImageWithTag, tags: &TagsList) -> String {
-        let mut res = Vec::with_capacity(img.tags.len());
-        for tag_idx in &img.tags {
-            let tag_str = tags.get_by_idx(*tag_idx);
-            res.push(tag_str);
-        }
-
-        res.join(",")
     }
 }

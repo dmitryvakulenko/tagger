@@ -1,5 +1,6 @@
-use crate::images_list_widget::TableWidget;
-use crate::model::TaggedImages;
+use std::path::PathBuf;
+use crate::images_list_widget::{TableWidget, ModelAdapter};
+use crate::model::{ImageWithTag, TaggedImages, TagsList};
 use eframe::egui;
 use egui_file_dialog::FileDialog;
 use std::sync::Arc;
@@ -21,7 +22,6 @@ fn main() -> eframe::Result {
         "My egui App",
         options,
         Box::new(|cc| {
-            // egui_extras::install_image_loaders(&cc.egui_ctx);
             cc.egui_ctx.add_image_loader(dir_loader.clone());
             Ok(Box::<MyApp>::default())
         }),
@@ -30,13 +30,38 @@ fn main() -> eframe::Result {
 
 struct MyApp {
     file_dialog: FileDialog,
+    buffers: Option<Vec<String>>,
     images: Option<TaggedImages>,
+}
+
+impl MyApp {
+    fn open_project(&mut self, path: PathBuf) {
+        let images = TaggedImages::new(path.as_path()).unwrap();
+
+        let str_tags: Vec<String> = images.files.iter()
+            .map(|f| Self::build_tags_str(f, &images.tags))
+            .collect();
+
+        self.images = Some(images);
+        self.buffers = Some(str_tags);
+    }
+
+    fn build_tags_str(img: &ImageWithTag, tags: &TagsList) -> String {
+        let mut res = Vec::with_capacity(img.tags.len());
+        for tag_idx in &img.tags {
+            let tag_str = tags.get_by_idx(*tag_idx);
+            res.push(tag_str);
+        }
+
+        res.join(",")
+    }
 }
 
 impl Default for MyApp {
     fn default() -> Self {
         Self {
             file_dialog: FileDialog::new(),
+            buffers: None,
             images: None,
         }
     }
@@ -53,12 +78,12 @@ impl eframe::App for MyApp {
 
             self.file_dialog.update(ui);
             if let Some(d) = self.file_dialog.take_picked() {
-                let images = TaggedImages::new(d.as_path()).unwrap();
-                self.images = Some(images);
+                self.open_project(d);
             }
 
             if let Some(ref mut images) = self.images {
-                let table = TableWidget::new(images);
+                let mut adapter = ModelAdapter::new(self.images.as_mut().unwrap(), self.buffers.as_mut().unwrap());
+                let table = TableWidget::new(&mut adapter);
                 ui.add(table);
             }
         });
