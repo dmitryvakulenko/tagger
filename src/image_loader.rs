@@ -3,6 +3,7 @@ use egui::{ColorImage, Context, SizeHint};
 use image::{DynamicImage, EncodableLayout, ImageReader};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use eframe::emath::Vec2;
 
 pub(crate) struct DirLoader {
     loaded: Mutex<HashMap<String, Arc<ColorImage>>>,
@@ -27,7 +28,7 @@ impl ImageLoader for DirLoader {
             .decode()
             .map_err(|e| LoadError::Loading(e.to_string()))?;
 
-        let res_img = Arc::new(convert_image(img, size_hint));
+        let res_img = Arc::new(scale_image(img, size_hint));
         self.loaded
             .lock()
             .unwrap()
@@ -56,7 +57,9 @@ impl ImageLoader for DirLoader {
     }
 }
 
-fn convert_image(in_img: DynamicImage, size_hint: SizeHint) -> ColorImage {
+const CELL_SIZE: Vec2 = egui::vec2(150.0, 150.0);
+
+fn scale_image(in_img: DynamicImage, size_hint: SizeHint) -> ColorImage {
     let in_img = match size_hint {
         SizeHint::Scale(_) => in_img,
         SizeHint::Width(w) => in_img.thumbnail(w, in_img.height()),

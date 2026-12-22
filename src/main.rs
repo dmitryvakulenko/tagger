@@ -82,7 +82,7 @@ impl eframe::App for MyApp {
             }
 
             if let Some(ref mut images) = self.images {
-                let mut adapter = ModelAdapter::new(self.images.as_mut().unwrap(), self.buffers.as_mut().unwrap());
+                let mut adapter = ModelAdapter::new(images, self.buffers.as_mut().unwrap());
                 let table = TableWidget::new(&mut adapter);
                 ui.add(table);
             }
