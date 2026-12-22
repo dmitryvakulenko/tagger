@@ -15,7 +15,7 @@ impl<'a, 'b> TableWidget<'a, 'b> {
     }
 
     fn draw_image_cell(ui: &mut Ui, path: &str, name: &str) {
-        ui.vertical(|ui| {
+        ui.vertical_centered(|ui| {
             ui.image(path);
             ui.label(name);
         });
