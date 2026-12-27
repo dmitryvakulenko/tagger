@@ -2,6 +2,7 @@ use anyhow::Context;
 use log::debug;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::slice::{Iter, IterMut};
 
 const CATALOG_FILE_NAME: &str = ".tags";
 
@@ -61,27 +62,12 @@ impl TagsList {
         result.join(",")
     }
 
-    pub fn iter(&self) -> TagsListIterator<'_> {
-        TagsListIterator {
-            list: &self.list,
-            cur_idx: 0,
-        }
+    pub fn iter(&self) -> Iter<Tag> {
+        self.list.iter()
     }
-}
 
-pub struct TagsListIterator<'a> {
-    list: &'a Vec<Tag>,
-    cur_idx: usize,
-}
-
-impl<'a> Iterator for TagsListIterator<'a> {
-    type Item = &'a Tag;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let res = self.list.get(self.cur_idx);
-        self.cur_idx += 1;
-
-        res
+    pub fn iter_mut(&mut self) -> IterMut<'_, Tag> {
+        self.list.iter_mut()
     }
 }
 

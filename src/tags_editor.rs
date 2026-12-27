@@ -1,16 +1,22 @@
 use egui::{Id, Modal, ScrollArea, Ui};
-use crate::model::TagsList;
+use crate::model::{Tag, TagsList};
 
 pub struct Editor {
     showed: bool,
-    buf: String,
+    add_buf: String,
+    edit_buf: String,
+    edit_id: Option<usize>,
+    start_editing: bool
 }
 
 impl Editor {
     pub fn new() -> Self {
         Editor {
             showed: false,
-            buf: String::new(),
+            add_buf: String::new(),
+            edit_buf: String::new(),
+            edit_id: None,
+            start_editing: false
         }
     }
 
@@ -31,18 +37,8 @@ impl Editor {
                         egui::Layout::top_down(egui::Align::LEFT).with_cross_justify(true),
                         |ui| {
                             let mut to_delete = None;
-                            for t in tags.iter() {
-                                egui::Sides::new().show(
-                                    ui,
-                                    |ui| {
-                                        ui.label(&t.name);
-                                    },
-                                    |ui| {
-                                        if ui.small_button("✖").clicked() {
-                                            to_delete = Some(t.id);
-                                        }
-                                    }
-                                );
+                            for t in tags.iter_mut() {
+                                to_delete = self.single_tag_edit(ui, t);
                             }
 
                             if let Some(id) = to_delete {
@@ -53,10 +49,10 @@ impl Editor {
                 });
 
                 ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut self.buf);
-                    if ui.button("Add").clicked() {
-                        tags.add(&self.buf);
-                        self.buf.clear();
+                    let resp = ui.text_edit_singleline(&mut self.add_buf);
+                    if ui.button("Add").clicked() || resp.lost_focus() {
+                        tags.add(&self.add_buf);
+                        self.add_buf.clear();
                     };
                 });
 
@@ -71,5 +67,40 @@ impl Editor {
                 );
             });
         });
+    }
+
+    fn single_tag_edit(&mut self, ui: &mut Ui, tag: &mut Tag) -> Option<usize> {
+        let mut to_delete = None;
+        egui::Sides::new().show(
+            ui,
+            |ui| {
+                if let Some(id) = self.edit_id && tag.id == id {
+                    let edit_resp = ui.text_edit_singleline(&mut self.edit_buf);
+                    if self.start_editing {
+                        edit_resp.request_focus();
+                        self.start_editing = false
+                    }
+
+                    if edit_resp.lost_focus() {
+                        tag.name = self.edit_buf.clone();
+                        self.edit_id = None;
+                        self.edit_buf.clear();
+                    }
+                } else {
+                    if ui.label(&tag.name).clicked() {
+                        self.edit_id = Some(tag.id);
+                        self.start_editing = true;
+                        self.edit_buf = tag.name.clone()
+                    };
+                }
+            },
+            |ui| {
+                if ui.small_button("✖").clicked() {
+                    to_delete = Some(tag.id);
+                }
+            }
+        );
+
+        to_delete
     }
 }
