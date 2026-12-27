@@ -1,30 +1,87 @@
 use anyhow::Context;
+use log::debug;
 use std::fs;
 use std::path::{Path, PathBuf};
-use log::debug;
 
 const CATALOG_FILE_NAME: &str = ".tags";
 
-pub struct TagsList(Vec<String>);
+pub struct Tag {
+    pub id: usize,
+    pub name: String,
+}
+
+pub struct TagsList {
+    next_id: usize,
+    list: Vec<Tag>,
+}
 
 impl TagsList {
     pub fn new() -> Self {
-        Self(Vec::new())
+        Self {
+            next_id: 1,
+            list: Vec::new(),
+        }
     }
 
-    pub fn get_by_idx(&self, idx: usize) -> &str {
-        &self.0[idx]
+    pub fn get_name_by_id(&self, id: usize) -> &str {
+        &self.list[id].name
     }
 
-    pub fn get_str_tags(&self, indexes: &[usize]) -> String {
-        let mut result: Vec<&str> = Vec::with_capacity(indexes.len());
-        for (idx, val) in self.0.iter().enumerate() {
-            if indexes.contains(&idx) {
-                result.push(val.as_str());
+    pub fn add(&mut self, name: &str) {
+        self.list.push(Tag {
+            id: self.next_id,
+            name: name.to_string(),
+        });
+
+        self.next_id += 1;
+    }
+
+    pub fn remove(&mut self, id: usize) {
+        let mut idx = None;
+        for (i, t) in self.iter().enumerate() {
+            if t.id == id {
+                idx = Some(i);
+                break
+            }
+        }
+
+        if let Some(i) = idx {
+            self.list.remove(i);
+        }
+    }
+
+    pub fn get_str_tags(&self, ids: &[usize]) -> String {
+        let mut result: Vec<&str> = Vec::with_capacity(ids.len());
+        for v in self.iter() {
+            if ids.contains(&v.id) {
+                result.push(v.name.as_str());
             }
         }
 
         result.join(",")
+    }
+
+    pub fn iter(&self) -> TagsListIterator<'_> {
+        TagsListIterator {
+            list: &self.list,
+            cur_idx: 0,
+        }
+    }
+}
+
+pub struct TagsListIterator<'a> {
+    list: &'a Vec<Tag>,
+    cur_idx: usize,
+}
+
+impl<'a> Iterator for TagsListIterator<'a> {
+    type Item = &'a Tag;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let res = self.list.get(self.cur_idx);
+        self.cur_idx += 1;
+
+        res
     }
 }
 
