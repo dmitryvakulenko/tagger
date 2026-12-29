@@ -1,18 +1,22 @@
 use anyhow::Context;
-use log::debug;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice::{Iter, IterMut};
 
-const CATALOG_FILE_NAME: &str = ".tags";
+const CATALOG_FILE_NAME: &str = ".tags.json";
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tag {
     pub id: usize,
     pub name: String,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct TagsList {
+    #[serde(default)]
     next_id: usize,
+    #[serde(rename = "tags")]
     list: Vec<Tag>,
 }
 
@@ -22,10 +26,6 @@ impl TagsList {
             next_id: 1,
             list: Vec::new(),
         }
-    }
-
-    pub fn get_name_by_id(&self, id: usize) -> &str {
-        &self.list[id].name
     }
 
     pub fn add(&mut self, name: &str) {
@@ -42,7 +42,7 @@ impl TagsList {
         for (i, t) in self.iter().enumerate() {
             if t.id == id {
                 idx = Some(i);
-                break
+                break;
             }
         }
 
@@ -62,7 +62,7 @@ impl TagsList {
         result.join(",")
     }
 
-    pub fn iter(&self) -> Iter<Tag> {
+    pub fn iter(&self) -> Iter<'_, Tag> {
         self.list.iter()
     }
 
@@ -85,6 +85,14 @@ impl ImageWithTag {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Catalog<T> {
+    #[serde(flatten)]
+    tags: T,
+    #[serde(default)]
+    images: BTreeMap<String, Vec<usize>>,
+}
+
 pub struct TaggedImages {
     catalog_file: PathBuf,
     pub files: Vec<ImageWithTag>,
@@ -95,51 +103,81 @@ impl TaggedImages {
     pub fn new<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         let mut full_path: PathBuf = path.as_ref().into();
         full_path.push(CATALOG_FILE_NAME);
-        let images = Self::read_directory(path)?;
+        let mut images = Self::read_directory(path)?;
+        let mut catalog = Self::read_catalog(&full_path)
+            .with_context(|| format!("Cannot load {}", full_path.display()))?;
+        for image in &mut images {
+            if let Some(name) = image.path.file_name().and_then(|n| n.to_str())
+                && let Some(ids) = catalog.images.remove(name)
+            {
+                image.tags = ids;
+            }
+        }
         Ok(Self {
             catalog_file: full_path,
             files: images,
-            tags: TagsList::new(),
+            tags: catalog.tags,
         })
     }
 
-    pub fn len(&self) -> usize {
-        self.files.len()
+    pub fn remove_tag(&mut self, id: usize) {
+        self.tags.remove(id);
+        for image in &mut self.files {
+            image.tags.retain(|&tag| tag != id);
+        }
     }
 
-    pub fn get_image(&self, idx: usize) -> Option<&ImageWithTag> {
-        self.files.get(idx)
-    }
-
-    pub fn update_tags(&mut self, idx: usize, new_tags: &str) -> anyhow::Result<()> {
-        debug!("Updating tags for image {}", idx);
+    pub fn save(&self) -> anyhow::Result<()> {
+        let directory = self
+            .catalog_file
+            .parent()
+            .context("Missing project directory")?;
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        let mut images = BTreeMap::new();
+        for image in &self.files {
+            if !image.tags.is_empty() {
+                let name = image
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .with_context(|| format!("Invalid UTF-8 filename: {:?}", image.path))?;
+                images.insert(name.to_owned(), image.tags.clone());
+            }
+        }
+        serde_json::to_writer_pretty(
+            &mut file,
+            &Catalog {
+                tags: &self.tags,
+                images,
+            },
+        )?;
+        file.persist(&self.catalog_file)?;
         Ok(())
     }
 
-    // pub fn get_image_mut(&mut self, idx: usize) -> Option<&mut ImageWithTag> {
-    //     self.files.get_mut(idx)
-    // }
-
-    // fn load(&mut self) -> anyhow::Result<()> {
-    //     if !fs::exists(&self.catalog_file)? {
-    //         return Ok(());
-    //     }
-    // }
-
-    fn read_catalog(catalog_file: &PathBuf) -> anyhow::Result<TagsList> {
-        let content = fs::read_to_string(&catalog_file)?;
-        let mut tags = TagsList::new();
-        for l in content.lines() {
-            for (idx, line) in l.splitn(2, ':').enumerate() {
-                if idx == 0 {
-                } else {
-                    // let cur_tags: TagsList = line.split(',').map(|t| (t.to_string(), ())).collect();
-                    // tags.extend(cur_tags);
-                }
-            }
+    fn read_catalog(path: &Path) -> anyhow::Result<Catalog<TagsList>> {
+        if !path.try_exists()? {
+            return Ok(Catalog {
+                tags: TagsList::new(),
+                images: BTreeMap::new(),
+            });
         }
-
-        Ok(tags)
+        let mut catalog: Catalog<TagsList> = serde_json::from_slice(&fs::read(path)?)?;
+        let tags = &mut catalog.tags;
+        let mut ids = HashSet::new();
+        for tag in &tags.list {
+            anyhow::ensure!(ids.insert(tag.id), "Duplicate tag ID {}", tag.id);
+            tags.next_id = tags
+                .next_id
+                .max(tag.id.checked_add(1).context("Invalid tag ID")?);
+        }
+        tags.next_id = tags.next_id.max(1);
+        for assigned in catalog.images.values_mut() {
+            assigned.retain(|id| ids.contains(id));
+            assigned.sort_unstable();
+            assigned.dedup();
+        }
+        Ok(catalog)
     }
 
     fn read_directory<P: AsRef<Path>>(directory: P) -> anyhow::Result<Vec<ImageWithTag>> {
@@ -157,7 +195,10 @@ impl TaggedImages {
                 continue;
             };
 
-            if !ext.eq_ignore_ascii_case("jpg") && !ext.eq_ignore_ascii_case("jpeg") {
+            if !["jpg", "jpeg", "png"]
+                .iter()
+                .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+            {
                 continue;
             }
 
@@ -165,9 +206,5 @@ impl TaggedImages {
         }
 
         Ok(res)
-    }
-
-    pub fn get_image_and_tags(&self, idx: usize) -> (&ImageWithTag, &TagsList) {
-        (self.files.get(idx).unwrap(), &self.tags)
     }
 }

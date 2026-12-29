@@ -1,85 +1,134 @@
-use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError};
-use egui::{ColorImage, Context, SizeHint};
-use image::{DynamicImage, EncodableLayout, ImageReader};
+use egui::{ColorImage, Context, TextureHandle};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use eframe::emath::Vec2;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
 
-pub(crate) struct DirLoader {
-    loaded: Mutex<HashMap<String, Arc<ColorImage>>>,
+use crate::model::ImageWithTag;
+
+pub const THUMBNAIL_SIZE: u32 = 150;
+
+fn thumbnail(path: &Path) -> image::ImageResult<ColorImage> {
+    let img = image::open(path)?
+        .thumbnail(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+        .into_rgba8();
+    Ok(ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
+    ))
+}
+
+pub struct DirLoader {
+    requests: Sender<(PathBuf, Context)>,
+    results: Receiver<image::ImageResult<ColorImage>>,
+    pending: Option<usize>,
+    visible: HashMap<usize, Result<TextureHandle, String>>,
 }
 
 impl DirLoader {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
+        let (requests, jobs) = mpsc::channel::<(PathBuf, Context)>();
+        let (finished, results) = mpsc::channel();
+        std::thread::spawn(move || {
+            while let Ok((path, ctx)) = jobs.recv() {
+                if finished.send(thumbnail(&path)).is_err() {
+                    break;
+                }
+                ctx.request_repaint();
+            }
+        });
         Self {
-            loaded: Mutex::new(HashMap::new()),
+            requests,
+            results,
+            pending: None,
+            visible: HashMap::new(),
         }
     }
-}
 
-impl ImageLoader for DirLoader {
-    fn id(&self) -> &str {
-        "directory_loader"
-    }
-
-    fn load(&self, ctx: &Context, uri: &str, size_hint: SizeHint) -> ImageLoadResult {
-        let img = ImageReader::open(uri)
-            .map_err(|e| LoadError::Loading(e.to_string()))?
-            .decode()
-            .map_err(|e| LoadError::Loading(e.to_string()))?;
-
-        let res_img = Arc::new(scale_image(img, size_hint));
-        self.loaded
-            .lock()
-            .unwrap()
-            .insert(uri.to_string(), res_img.clone());
-
-        Ok(ImagePoll::Ready {
-            image: res_img.clone(),
-        })
-    }
-
-    fn forget(&self, uri: &str) {
-        todo!()
-    }
-
-    fn forget_all(&self) {
-        todo!()
-    }
-
-    fn byte_size(&self) -> usize {
-        self.loaded
-            .lock()
-            .unwrap()
-            .values()
-            .map(|img| img.as_raw().len())
-            .sum()
-    }
-}
-
-const CELL_SIZE: Vec2 = egui::vec2(150.0, 150.0);
-
-fn scale_image(in_img: DynamicImage, size_hint: SizeHint) -> ColorImage {
-    let in_img = match size_hint {
-        SizeHint::Scale(_) => in_img,
-        SizeHint::Width(w) => in_img.thumbnail(w, in_img.height()),
-        SizeHint::Height(h) => in_img.thumbnail(in_img.width(), h),
-        SizeHint::Size {
-            width,
-            height,
-            maintain_aspect_ratio,
-        } => {
-            if maintain_aspect_ratio {
-                in_img.thumbnail(width, height)
-            } else {
-                in_img.thumbnail_exact(width, height)
+    pub fn update(&mut self, ctx: &Context, files: &[ImageWithTag], range: Range<usize>) {
+        self.visible.retain(|idx, _| range.contains(idx));
+        if let Some(idx) = self.pending {
+            let result = match self.results.try_recv() {
+                Ok(result) => result.map_err(|err| err.to_string()),
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => Err("Image loader stopped".into()),
+            };
+            self.pending = None;
+            if range.contains(&idx) {
+                self.visible.insert(
+                    idx,
+                    result.map(|img| {
+                        ctx.load_texture(format!("thumbnail-{idx}"), img, Default::default())
+                    }),
+                );
             }
         }
-    };
 
-    let img = in_img.to_rgba8();
-    ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize],
-        img.as_bytes(),
-    )
+        // Pick the next file from the current viewport, never queue old rows.
+        for idx in range {
+            if self.visible.contains_key(&idx) {
+                continue;
+            }
+            if self
+                .requests
+                .send((files[idx].path.clone(), ctx.clone()))
+                .is_ok()
+            {
+                self.pending = Some(idx);
+                break;
+            }
+            self.visible.insert(idx, Err("Image loader stopped".into()));
+        }
+    }
+
+    pub fn get(&self, idx: usize) -> Option<&Result<TextureHandle, String>> {
+        self.visible.get(&idx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrolling_discards_old_work_and_releases_textures() {
+        let ctx = Context::default();
+        let files = ["a.jpg", "b.jpg", "c.jpg"].map(|path| ImageWithTag::new(path, vec![]));
+        let (requests, jobs) = mpsc::channel();
+        let (finished, results) = mpsc::channel();
+        let mut loader = DirLoader {
+            requests,
+            results,
+            pending: None,
+            visible: HashMap::new(),
+        };
+        loader.update(&ctx, &files, 0..2);
+        assert_eq!(jobs.try_recv().unwrap().0, files[0].path);
+        assert!(jobs.try_recv().is_err());
+        let img = ColorImage::filled([2, 2], egui::Color32::WHITE);
+        finished.send(Ok(img.clone())).unwrap();
+        loader.update(&ctx, &files, 2..3);
+        assert!(loader.get(0).is_none());
+        assert_eq!(jobs.try_recv().unwrap().0, files[2].path);
+        finished.send(Ok(img)).unwrap();
+        loader.update(&ctx, &files, 2..3);
+        assert!(matches!(loader.get(2), Some(Ok(_))));
+        loader.update(&ctx, &files, 0..0);
+        assert!(loader.visible.is_empty());
+    }
+
+    #[test]
+    fn worker_decodes_jpeg_and_preserves_aspect_ratio() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.jpg");
+        image::RgbImage::new(600, 300).save(&path).unwrap();
+        let loader = DirLoader::new();
+        loader.requests.send((path, Context::default())).unwrap();
+        let img = loader
+            .results
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(img.size(), [150, 75]);
+    }
 }

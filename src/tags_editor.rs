@@ -1,12 +1,12 @@
+use crate::model::{Tag, TaggedImages};
 use egui::{Id, Modal, ScrollArea, Ui};
-use crate::model::{Tag, TagsList};
 
 pub struct Editor {
     showed: bool,
     add_buf: String,
     edit_buf: String,
     edit_id: Option<usize>,
-    start_editing: bool
+    start_editing: bool,
 }
 
 impl Editor {
@@ -16,7 +16,7 @@ impl Editor {
             add_buf: String::new(),
             edit_buf: String::new(),
             edit_id: None,
-            start_editing: false
+            start_editing: false,
         }
     }
 
@@ -24,7 +24,7 @@ impl Editor {
         self.showed = true
     }
 
-    pub fn update(&mut self, ui: &mut Ui, tags: &mut TagsList) {
+    pub fn update(&mut self, ui: &mut Ui, images: &mut TaggedImages) {
         if !self.showed {
             return;
         }
@@ -37,12 +37,12 @@ impl Editor {
                         egui::Layout::top_down(egui::Align::LEFT).with_cross_justify(true),
                         |ui| {
                             let mut to_delete = None;
-                            for t in tags.iter_mut() {
-                                to_delete = self.single_tag_edit(ui, t);
+                            for t in images.tags.iter_mut() {
+                                to_delete = self.single_tag_edit(ui, t).or(to_delete);
                             }
 
                             if let Some(id) = to_delete {
-                                tags.remove(id);
+                                images.remove_tag(id);
                             }
                         },
                     )
@@ -50,8 +50,10 @@ impl Editor {
 
                 ui.horizontal(|ui| {
                     let resp = ui.text_edit_singleline(&mut self.add_buf);
-                    if ui.button("Add").clicked() || resp.lost_focus() {
-                        tags.add(&self.add_buf);
+                    if (ui.button("Add").clicked() || resp.lost_focus())
+                        && !self.add_buf.trim().is_empty()
+                    {
+                        images.tags.add(&self.add_buf);
                         self.add_buf.clear();
                     };
                 });
@@ -63,7 +65,7 @@ impl Editor {
                         if ui.button("Close").clicked() {
                             self.showed = false;
                         }
-                    }
+                    },
                 );
             });
         });
@@ -74,7 +76,9 @@ impl Editor {
         egui::Sides::new().show(
             ui,
             |ui| {
-                if let Some(id) = self.edit_id && tag.id == id {
+                if let Some(id) = self.edit_id
+                    && tag.id == id
+                {
                     let edit_resp = ui.text_edit_singleline(&mut self.edit_buf);
                     if self.start_editing {
                         edit_resp.request_focus();
@@ -98,7 +102,7 @@ impl Editor {
                 if ui.small_button("✖").clicked() {
                     to_delete = Some(tag.id);
                 }
-            }
+            },
         );
 
         to_delete
